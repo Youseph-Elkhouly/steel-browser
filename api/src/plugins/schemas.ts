@@ -12,6 +12,7 @@ import { buildJsonSchemas } from "../utils/schema.js";
 import filesSchemas from "../modules/files/files.schema.js";
 import commandsSchemas from "../modules/commands/commands.schema.js";
 import recordingSchemas from "../modules/recording/recording.schema.js";
+import checkpointSchemas from "../modules/checkpoints/checkpoints.schema.js";
 import { getBaseUrl } from "../utils/url.js";
 import { env } from "../env.js";
 
@@ -24,6 +25,7 @@ const SCHEMAS = {
   ...filesSchemas,
   ...commandsSchemas,
   ...recordingSchemas,
+  ...checkpointSchemas,
 };
 
 export const { schemas, $ref } = buildJsonSchemas(SCHEMAS);

@@ -14,6 +14,7 @@ import seleniumPlugin from "./plugins/selenium.js";
 import {
   actionsRoutes,
   cdpRoutes,
+  checkpointsRoutes,
   filesRoutes,
   logsRoutes,
   recordingRoutes,
@@ -24,6 +25,7 @@ import { fileURLToPath } from "node:url";
 import ejs from "ejs";
 import type { CDPService } from "./services/cdp/cdp.service.js";
 import type { CommandEngine } from "./services/commands/engine.js";
+import { createCheckpoints, type CheckpointService } from "./services/checkpoints/index.js";
 import type { BrowserLauncherOptions } from "./types/browser.js";
 import { WebSocketHandler } from "./types/websocket.js";
 import { WebSocketRegistryService } from "./services/websocket-registry.service.js";
@@ -40,6 +42,7 @@ declare module "fastify" {
     sessionService: SessionService;
     webSocketRegistry: WebSocketRegistryService;
     commandEngine: CommandEngine | null;
+    checkpointService: CheckpointService;
     recordingService: RecordingService | null;
     registerCDPLaunchHook: (hook: (config: BrowserLauncherOptions) => Promise<void> | void) => void;
     registerCDPShutdownHook: (
@@ -103,12 +106,14 @@ const steelBrowserPlugin: FastifyPluginAsync<SteelBrowserConfig> = async (fastif
     "commandEngine",
     commands ? commands.createCommandEngine(fastify, { endSession: opts.endSession }) : null,
   );
+  fastify.decorate("checkpointService", createCheckpoints(fastify).service);
   fastify.decorate(
     "recordingService",
     opts.recording ? new RecordingService(opts.recording.maxBytes) : null,
   );
   await fastify.register(actionsRoutes, { prefix: "/v1" });
   await fastify.register(sessionsRoutes, { prefix: "/v1" });
+  await fastify.register(checkpointsRoutes, { prefix: "/v1" });
   await fastify.register(recordingRoutes, { prefix: "/v1" });
   await fastify.register(cdpRoutes, { prefix: "/v1" });
   await fastify.register(seleniumRoutes);
