@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CookieData, SessionData } from "../../context/types.js";
 import {
   collectSessionData,
+  collectSessionDataWithReport,
   emptyPageCounts,
   mergePageStorage,
   settleWithin,
@@ -243,5 +244,42 @@ describe("collectSessionData", () => {
     const logged = JSON.stringify([log.info.mock.calls, log.warn.mock.calls]);
     expect(logged).not.toContain("fixture");
     expect(logged).not.toContain("light");
+  });
+});
+
+describe("collectSessionDataWithReport", () => {
+  const sources = (overrides: Partial<SessionDataSources> = {}): SessionDataSources => ({
+    cookies: async () => [cookie],
+    disk: async () => disk,
+    pages: async () => pagesRead(),
+    ...overrides,
+  });
+
+  it("reports a complete capture as not partial", async () => {
+    const report = await collectSessionDataWithReport(sources(), 1_000);
+    expect(report.partial).toBe(false);
+    expect(report.data.cookies).toEqual([cookie]);
+  });
+
+  it("skips the disk read when no disk source is given, without marking it partial", async () => {
+    const report = await collectSessionDataWithReport(sources({ disk: undefined }), 1_000);
+    expect(report.partial).toBe(false);
+    expect(report.steps).toContain("disk=skipped");
+    expect(report.data.localStorage).toEqual(pageData.localStorage);
+  });
+
+  it("marks the capture partial when a source times out or pages are skipped", async () => {
+    const timedOut = await collectSessionDataWithReport(
+      sources({ cookies: () => never<CookieData[]>() }),
+      20,
+    );
+    expect(timedOut.partial).toBe(true);
+    expect(timedOut.data.cookies).toBeUndefined();
+
+    const skipped = await collectSessionDataWithReport(
+      sources({ pages: async () => pagesRead({ ok: 1, timed_out: 1 }) }),
+      1_000,
+    );
+    expect(skipped.partial).toBe(true);
   });
 });

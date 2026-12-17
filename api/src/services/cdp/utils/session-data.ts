@@ -78,8 +78,17 @@ export function mergePageStorage(results: PageStorage[], crashed = 0): PagesStor
 
 export interface SessionDataSources {
   cookies: () => Promise<CookieData[]>;
-  disk: () => Promise<SessionData>;
+  /** Omit to skip the on-disk profile read (the slowest source). */
+  disk?: () => Promise<SessionData>;
   pages: () => Promise<PagesStorage>;
+}
+
+export interface SessionDataReport {
+  data: SessionData;
+  /** True when any source failed, timed out, or skipped pages. */
+  partial: boolean;
+  /** One-line, human-readable summary of each source's outcome. */
+  steps: string;
 }
 
 function summarize(name: string, outcome: StepOutcome<unknown>): string {
@@ -102,39 +111,51 @@ function pagesComplete(outcome: StepOutcome<PagesStorage>): boolean {
   return gone + failed + timed_out + crashed === 0;
 }
 
+const SKIPPED_DISK: StepOutcome<SessionData> = { status: "ok", value: {}, ms: 0 };
+
 // Live page storage wins over disk because Chrome writes localStorage to disk lazily.
-export async function collectSessionData(
+export async function collectSessionDataWithReport(
   sources: SessionDataSources,
-  logger: FastifyBaseLogger,
   timeoutMs: number = SESSION_DATA_TIMEOUT_MS,
-): Promise<SessionData> {
+): Promise<SessionDataReport> {
   const [cookies, disk, pages] = await Promise.all([
     settleWithin(sources.cookies, timeoutMs),
-    settleWithin(sources.disk, timeoutMs),
+    sources.disk ? settleWithin(sources.disk, timeoutMs) : Promise.resolve(SKIPPED_DISK),
     settleWithin(sources.pages, timeoutMs),
   ]);
 
   const fromDisk = disk.status === "ok" ? disk.value : {};
   const fromPages = pages.status === "ok" ? pages.value.data : {};
 
-  const result: SessionData = {
+  const data: SessionData = {
     localStorage: { ...(fromDisk.localStorage || {}), ...(fromPages.localStorage || {}) },
     sessionStorage: { ...(fromDisk.sessionStorage || {}), ...(fromPages.sessionStorage || {}) },
     indexedDB: { ...(fromDisk.indexedDB || {}), ...(fromPages.indexedDB || {}) },
   };
-  if (cookies.status === "ok") result.cookies = cookies.value;
+  if (cookies.status === "ok") data.cookies = cookies.value;
 
   const steps = [
     summarize("cookies", cookies),
-    summarize("disk", disk),
+    sources.disk ? summarize("disk", disk) : "disk=skipped",
     summarizePages(pages),
   ].join(" ");
 
-  if (cookies.status === "ok" && disk.status === "ok" && pagesComplete(pages)) {
+  const partial = !(cookies.status === "ok" && disk.status === "ok" && pagesComplete(pages));
+  return { data, partial, steps };
+}
+
+export async function collectSessionData(
+  sources: SessionDataSources,
+  logger: FastifyBaseLogger,
+  timeoutMs: number = SESSION_DATA_TIMEOUT_MS,
+): Promise<SessionData> {
+  const { data, partial, steps } = await collectSessionDataWithReport(sources, timeoutMs);
+
+  if (!partial) {
     logger.info(`[CDPService] Session data dumped successfully: ${steps}`);
   } else {
     logger.warn(`[CDPService] Session data dumped partially: ${steps}`);
   }
 
-  return result;
+  return data;
 }

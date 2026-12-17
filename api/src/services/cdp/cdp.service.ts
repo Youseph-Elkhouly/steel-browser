@@ -85,7 +85,13 @@ import {
 import { executeBestEffort, executeCritical, executeOptional } from "./utils/error-handlers.js";
 import { ProfileInUseError, releaseStaleProfileLock } from "./utils/profile-lock.js";
 import "./utils/serialize-session-creation.js";
-import { collectSessionData, mergePageStorage, type PagesStorage } from "./utils/session-data.js";
+import {
+  collectSessionData,
+  collectSessionDataWithReport,
+  mergePageStorage,
+  type PagesStorage,
+  type SessionDataReport,
+} from "./utils/session-data.js";
 import { TimezoneFetcher } from "../timezone-fetcher.service.js";
 
 const LAUNCH_TIMEOUT_MS = 60_000;
@@ -1577,6 +1583,37 @@ export class CDPService extends EventEmitter {
       },
       this.logger,
     );
+  }
+
+  /**
+   * Capture cookies + storage and report whether any source was incomplete.
+   * `includeDisk: false` skips the on-disk profile read, which is the slowest source,
+   * so checkpoints can be taken on every step.
+   */
+  public async captureBrowserState(options: {
+    includeDisk: boolean;
+    timeoutMs: number;
+  }): Promise<SessionDataReport> {
+    if (!this.browserInstance || !this.primaryPage) {
+      throw new Error("Browser or primary page not initialized");
+    }
+    const userDataDir = this.launchConfig?.userDataDir;
+    return collectSessionDataWithReport(
+      {
+        cookies: () => this.getCookies(),
+        disk:
+          options.includeDisk && userDataDir
+            ? () => this.chromeSessionService.getSessionData(userDataDir)
+            : undefined,
+        pages: () => this.getExistingPageSessionData(),
+      },
+      options.timeoutMs,
+    );
+  }
+
+  /** Origins of top-level pages seen during this browser's lifetime. */
+  public getTrackedOrigins(): string[] {
+    return [...this.trackedOrigins];
   }
 
   /**
