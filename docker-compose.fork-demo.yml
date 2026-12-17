@@ -1,0 +1,58 @@
+# Three steel-browser instances for checkpoint forks in "instances" mode.
+#
+#   docker compose -f docker-compose.fork-demo.yml up --build
+#
+# steel-1 (http://localhost:3001) is the instance your agent drives. Forks created there with
+# mode "instances" start one branch on each of steel-2 (http://localhost:3002) and steel-3
+# (http://localhost:3003), seeded from the checkpoint. Each instance runs its own Chrome.
+# None of these ports are authenticated: keep them on localhost.
+
+x-steel: &steel
+  build:
+    context: .
+    dockerfile: ./api/Dockerfile
+    args:
+      NODE_VERSION: 22.23.4
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://localhost:3000/v1/health"]
+    interval: 10s
+    timeout: 5s
+    retries: 5
+    start_period: 30s
+  networks:
+    - steel-fork-demo
+
+services:
+  steel-1:
+    <<: *steel
+    ports:
+      - "3001:3000"
+      - "9224:9223"
+    environment:
+      - DOMAIN=localhost:3001
+      - CDP_DOMAIN=localhost:9224
+      # Fork targets, as reachable from this container.
+      - CHECKPOINT_FORK_INSTANCES=http://steel-2:3000,http://steel-3:3000
+
+  steel-2:
+    <<: *steel
+    ports:
+      - "3002:3000"
+      - "9225:9223"
+    environment:
+      - DOMAIN=localhost:3002
+      - CDP_DOMAIN=localhost:9225
+
+  steel-3:
+    <<: *steel
+    ports:
+      - "3003:3000"
+      - "9226:9223"
+    environment:
+      - DOMAIN=localhost:3003
+      - CDP_DOMAIN=localhost:9226
+
+networks:
+  steel-fork-demo:
+    name: steel-fork-demo
+    driver: bridge
