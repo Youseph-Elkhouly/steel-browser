@@ -8,6 +8,7 @@ import { env } from "../env.js";
 import { BrowserFingerprintWithHeaders } from "fingerprint-generator";
 import { CredentialsOptions, SessionDetails } from "../modules/sessions/sessions.schema.js";
 import {
+  CheckpointLaunchOptions,
   BrowserLaunchExtra,
   BrowserLauncherOptions,
   OptimizeBandwidthOptions,
@@ -55,6 +56,8 @@ export type ProxyFactory = (
   options?: OptimizeBandwidthOptions,
 ) => Promise<IProxyServer> | IProxyServer;
 
+export type StartSessionOptions = Parameters<SessionService["startSession"]>[0];
+
 export class SessionService {
   private logger: FastifyBaseLogger;
   private cdpService: CDPService;
@@ -64,6 +67,8 @@ export class SessionService {
   public proxyFactory: ProxyFactory = (proxyUrl) => new ProxyServer(proxyUrl);
 
   public pastSessions: Session[] = [];
+  /** Options of the most recent startSession call, so a checkpoint restore can relaunch alike. */
+  public lastStartOptions: StartSessionOptions | undefined;
   public activeSession: Session;
 
   constructor(config: {
@@ -119,7 +124,9 @@ export class SessionService {
     dangerouslyLogRequestDetails?: boolean;
     captureWorkerNetwork?: boolean;
     caCertificates?: string[];
+    checkpoints?: CheckpointLaunchOptions;
   }): Promise<SessionDetails> {
+    this.lastStartOptions = options;
     const {
       sessionId,
       proxyUrl,
@@ -238,6 +245,7 @@ export class SessionService {
       dangerouslyLogRequestDetails,
       captureWorkerNetwork,
       caCertificates,
+      checkpoints: options.checkpoints,
     };
 
     if (isSelenium) {

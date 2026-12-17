@@ -86,6 +86,18 @@ const envSchema = z.object({
     .optional()
     .transform((val) => val === "true" || val === "1")
     .prefault("false"),
+  // Session checkpoints (opt-in per session via `checkpoints` on session create)
+  CHECKPOINT_DATA_DIR: z.string().optional(),
+  CHECKPOINT_MAX_PER_SESSION: z.coerce.number().int().positive().optional().default(50),
+  CHECKPOINT_AUTO_DEBOUNCE_MS: z.coerce.number().int().nonnegative().optional().default(2000),
+  CHECKPOINT_STALE_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .default(30 * 60 * 1000),
+  // Comma-separated URL substrings whose non-GET requests are not treated as side effects.
+  CHECKPOINT_SIDE_EFFECT_IGNORE: z.string().optional(),
 });
 
 export const env = envSchema.parse(process.env);

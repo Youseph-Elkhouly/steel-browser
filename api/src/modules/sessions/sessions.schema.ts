@@ -88,6 +88,19 @@ const CreateSession = z.object({
     .describe("Extra metadata to help initialize the session"),
   credentials: SessionCredentials,
   headless: z.boolean().optional().describe("Headless mode for the session"),
+  checkpoints: z
+    .object({
+      auto: z
+        .boolean()
+        .optional()
+        .describe("Capture a fast checkpoint after each top-level navigation (debounced)"),
+      onEnd: z
+        .boolean()
+        .optional()
+        .describe("Capture a final full checkpoint just before the session ends"),
+    })
+    .optional()
+    .describe("Opt-in session checkpoints. Off unless set."),
 });
 
 const SessionDetails = z.object({

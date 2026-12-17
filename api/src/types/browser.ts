@@ -26,6 +26,13 @@ export interface BrowserLaunchExtra {
   [key: string]: unknown;
 }
 
+export interface CheckpointLaunchOptions {
+  /** Capture a fast checkpoint after each top-level navigation (debounced). */
+  auto?: boolean;
+  /** Capture a final full checkpoint just before the session ends. */
+  onEnd?: boolean;
+}
+
 export interface BrowserLauncherOptions {
   options: BrowserServerOptions;
   req?: Request;
@@ -39,6 +46,8 @@ export interface BrowserLauncherOptions {
   userAgent?: string;
   extensions?: string[];
   logSinkUrl?: string;
+  /** Opt-in session checkpoints. Off unless set. */
+  checkpoints?: CheckpointLaunchOptions;
   blockAds?: boolean;
   fingerprint?: BrowserFingerprintWithHeaders;
   optimizeBandwidth?: boolean | OptimizeBandwidthOptions;
