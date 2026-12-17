@@ -1,6 +1,5 @@
 import { FastifyBaseLogger } from "fastify";
 import { mkdir } from "fs/promises";
-import os from "os";
 import path, { dirname } from "path";
 import { fileURLToPath } from "url";
 import { v4 as uuidv4 } from "uuid";
@@ -21,6 +20,7 @@ import { FileService } from "./file.service.js";
 import { SeleniumService } from "./selenium.service.js";
 import { TimezoneFetcher } from "./timezone-fetcher.service.js";
 import { deepMerge } from "../utils/context.js";
+import { resolveUserDataDir } from "../utils/user-data-dir.js";
 
 type Session = SessionDetails & {
   completion: Promise<void>;
@@ -176,10 +176,15 @@ export class SessionService {
       deviceConfig,
     });
 
-    const userDataDir =
-      options.userDataDir || options.persist === true
-        ? path.join(dirname(fileURLToPath(import.meta.url)), "..", "..", "user-data-dir")
-        : env.CHROME_USER_DATA_DIR || path.join(os.tmpdir(), "steel-chrome");
+    const userDataDir = resolveUserDataDir(options, {
+      persistentDir: path.join(
+        dirname(fileURLToPath(import.meta.url)),
+        "..",
+        "..",
+        "user-data-dir",
+      ),
+      envDir: env.CHROME_USER_DATA_DIR,
+    });
     await mkdir(userDataDir, { recursive: true });
 
     const defaultUserPreferences = {
