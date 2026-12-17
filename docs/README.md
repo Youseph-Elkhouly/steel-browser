@@ -15,6 +15,7 @@ Welcome to the Steel Browser documentation! This directory contains comprehensiv
 - **[Architecture Overview](ARCHITECTURE.md)** - System design and component relationships
 - **[Session Recording](ARCHITECTURE.md#5-session-recording-apiextensionsrecorder)** - How sessions are recorded and replayed
 - **[Plugin Development Guide](PLUGIN_DEVELOPMENT.md)** - Creating custom plugins
+- **[Session Checkpoints](checkpoints.md)** - Checkpoint and restore a session's cookies, storage and tabs
 
 ### API Reference
 
@@ -52,6 +53,7 @@ docs/
 ├── ARCHITECTURE.md           # System architecture and design
 ├── DEVELOPMENT_SETUP.md      # Development environment setup
 ├── PLUGIN_DEVELOPMENT.md     # Plugin creation guide
+├── checkpoints.md            # Session checkpoints and restore
 └── TROUBLESHOOTING.md        # Common issues and solutions
 ```
 
