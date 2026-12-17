@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { schemas } from "../../plugins/schemas.js";
 import { CheckpointService } from "../../services/checkpoints/checkpoint.service.js";
 import { CheckpointStore } from "../../services/checkpoints/checkpoint.store.js";
+import { ForkService } from "../../services/checkpoints/fork.service.js";
 import type { SessionService } from "../../services/session.service.js";
 import checkpointsRoutes from "./checkpoints.routes.js";
 
@@ -38,6 +39,10 @@ describe("checkpoint routes", () => {
     app = Fastify();
     app.decorate("sessionService", { activeSession: session } as unknown as SessionService);
     app.decorate("checkpointService", service);
+    app.decorate(
+      "forkService",
+      new ForkService(service, { allowedInstances: [], sessionConfig: () => ({}), logger }),
+    );
     for (const schema of schemas) app.addSchema(schema);
     await app.register(checkpointsRoutes, { prefix: "/v1" });
     await app.ready();
@@ -135,5 +140,59 @@ describe("checkpoint routes", () => {
       payload: { strategy: "teleport" },
     });
     expect(response.statusCode).toBe(400);
+  });
+
+  it("creates, lists and finishes a sequential fork over HTTP", async () => {
+    await start();
+    const cp = (
+      await app.inject({ method: "POST", url: `/v1/sessions/${SESSION}/checkpoints` })
+    ).json();
+
+    const tooMany = await app.inject({
+      method: "POST",
+      url: `/v1/sessions/${SESSION}/fork`,
+      payload: { checkpointId: cp.id, n: 9 },
+    });
+    expect(tooMany.statusCode).toBe(400);
+
+    const created = await app.inject({
+      method: "POST",
+      url: `/v1/sessions/${SESSION}/fork`,
+      payload: { checkpointId: cp.id, n: 2 },
+    });
+    expect(created.statusCode).toBe(200);
+    const fork = created.json();
+    expect(fork.branches).toHaveLength(2);
+
+    const finished = await app.inject({
+      method: "POST",
+      url: `/v1/sessions/${SESSION}/fork/${fork.branches[1].id}/finish`,
+      payload: { outcome: "success", note: "kept" },
+    });
+    expect(finished.statusCode).toBe(200);
+    expect(finished.json().branch).toMatchObject({ status: "success", note: "kept" });
+
+    const fetched = await app.inject({ url: `/v1/sessions/${SESSION}/fork/${fork.id}` });
+    expect(fetched.json().branches.map((b: { status: string }) => b.status)).toEqual([
+      "pending",
+      "success",
+    ]);
+    const listed = await app.inject({ url: `/v1/sessions/${SESSION}/forks` });
+    expect(listed.json().forks).toHaveLength(1);
+
+    const missing = await app.inject({ url: `/v1/sessions/${SESSION}/fork/nope` });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json().code).toBe("fork_not_found");
+  });
+
+  it("refuses to start a branch when the session is not live", async () => {
+    await start();
+    session.status = "idle";
+    const response = await app.inject({
+      method: "POST",
+      url: `/v1/sessions/${SESSION}/fork/any/start`,
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().code).toBe("session_mismatch");
   });
 });

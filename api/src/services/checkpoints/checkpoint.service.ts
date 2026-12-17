@@ -34,7 +34,12 @@ export type CheckpointErrorCode =
   | "checkpoint_not_found"
   | "checkpoint_dirty"
   | "restore_failed"
-  | "session_mismatch";
+  | "session_mismatch"
+  | "invalid_fork"
+  | "fork_not_found"
+  | "branch_not_found"
+  | "branch_running"
+  | "fork_instance_not_allowed";
 
 export class CheckpointError extends Error {
   constructor(
@@ -73,6 +78,8 @@ export interface CaptureOptions {
 export interface RestoreOptions {
   force?: boolean;
   strategy?: RestoreStrategy;
+  /** Tags the new lineage with a fork branch. */
+  branchId?: string;
 }
 
 export interface CheckpointServiceOptions {
@@ -87,6 +94,7 @@ export interface CheckpointServiceOptions {
 
 interface Lineage {
   parentId?: string;
+  branchId?: string;
   dirty: boolean;
   pending: SideEffect[];
 }
@@ -140,9 +148,10 @@ export class CheckpointService {
    * recorded while the restore ran (e.g. a POST a restored page made on load); they belong to
    * the new lineage and will make its next checkpoint dirty.
    */
-  public resetLineage(checkpoint: Checkpoint, carry: SideEffect[] = []): void {
+  public resetLineage(checkpoint: Checkpoint, carry: SideEffect[] = [], branchId?: string): void {
     this.lineages.set(checkpoint.sessionId, {
       parentId: checkpoint.id,
+      branchId,
       // A clean restore starts clean. Restoring a dirty checkpoint (with force) keeps
       // the flag: its state already reflects requests the server received.
       dirty: checkpoint.dirty,
@@ -222,7 +231,7 @@ export class CheckpointService {
   private async restoreNow(
     sessionId: string,
     checkpointId: string,
-    { force = false, strategy = "in-place" }: RestoreOptions,
+    { force = false, strategy = "in-place", branchId }: RestoreOptions,
   ): Promise<RestoreReport> {
     const checkpoint = this.get(sessionId, checkpointId);
     if (sessionId !== this.session.id()) {
@@ -260,7 +269,7 @@ export class CheckpointService {
       resume();
     }
 
-    this.resetLineage(checkpoint, this.lineage(sessionId).pending.slice(pendingBefore));
+    this.resetLineage(checkpoint, this.lineage(sessionId).pending.slice(pendingBefore), branchId);
 
     const warnings = [...result.warnings];
     const now = this.options.now?.() ?? Date.now();
@@ -381,6 +390,7 @@ export class CheckpointService {
       captureMs: Date.now() - started,
       partial: state.status !== "ok" || state.value.partial || tabs.status !== "ok",
       parentId: lineage.parentId,
+      branchId: lineage.branchId,
     };
 
     const evicted = this.store.add(checkpoint);

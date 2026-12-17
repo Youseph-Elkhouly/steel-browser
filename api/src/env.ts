@@ -98,6 +98,8 @@ const envSchema = z.object({
     .default(30 * 60 * 1000),
   // Comma-separated URL substrings whose non-GET requests are not treated as side effects.
   CHECKPOINT_SIDE_EFFECT_IGNORE: z.string().optional(),
+  // Comma-separated base URLs of other steel-browser instances allowed as fork targets.
+  CHECKPOINT_FORK_INSTANCES: z.string().optional(),
 });
 
 export const env = envSchema.parse(process.env);

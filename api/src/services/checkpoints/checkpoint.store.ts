@@ -1,6 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import path from "path";
-import type { Checkpoint, CheckpointMeta } from "./types.js";
+import type { Checkpoint, CheckpointMeta, ForkRecord } from "./types.js";
 
 export interface CheckpointStoreOptions {
   /** Directory for JSON persistence. Omit to keep checkpoints in memory only. */
@@ -30,12 +30,13 @@ export function toMeta(checkpoint: Checkpoint): CheckpointMeta {
 }
 
 /**
- * Per-session checkpoint store. In memory, mirrored to
- * `<dir>/<sessionId>/<seq>-<id>.json` when `dir` is set.
+ * Per-session checkpoint + fork store. In memory, mirrored to
+ * `<dir>/<sessionId>/<seq>-<id>.json` (and `forks/<forkId>.json`) when `dir` is set.
  * Files contain cookie values, so they are written 0600 inside 0700 directories.
  */
 export class CheckpointStore {
   private readonly bySession = new Map<string, Checkpoint[]>();
+  private readonly forks = new Map<string, Map<string, ForkRecord>>();
   private readonly loaded = new Set<string>();
 
   constructor(private readonly options: CheckpointStoreOptions) {}
@@ -66,6 +67,7 @@ export class CheckpointStore {
    */
   public release(sessionId: string): void {
     this.bySession.delete(sessionId);
+    this.forks.delete(sessionId);
     this.loaded.delete(sessionId);
   }
 
@@ -91,6 +93,36 @@ export class CheckpointStore {
   /** Every checkpoint for a session, oldest first (includes state). Internal use only. */
   public all(sessionId: string): Checkpoint[] {
     return [...this.sessionList(sessionId)];
+  }
+
+  public saveFork(fork: ForkRecord): void {
+    assertSafeId(fork.sessionId, "sessionId");
+    assertSafeId(fork.id, "forkId");
+    this.forkMap(fork.sessionId).set(fork.id, fork);
+    if (!this.options.dir) return;
+    const dir = path.join(this.options.dir, fork.sessionId, "forks");
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(path.join(dir, `${fork.id}.json`), JSON.stringify(fork), { mode: 0o600 });
+  }
+
+  public getFork(sessionId: string, forkId: string): ForkRecord | undefined {
+    return this.forkMap(sessionId).get(forkId);
+  }
+
+  public listForks(sessionId: string): ForkRecord[] {
+    return [...this.forkMap(sessionId).values()].sort((a, b) =>
+      a.createdAt.localeCompare(b.createdAt),
+    );
+  }
+
+  private forkMap(sessionId: string): Map<string, ForkRecord> {
+    this.load(sessionId);
+    let map = this.forks.get(sessionId);
+    if (!map) {
+      map = new Map();
+      this.forks.set(sessionId, map);
+    }
+    return map;
   }
 
   private sessionList(sessionId: string): Checkpoint[] {
@@ -119,6 +151,14 @@ export class CheckpointStore {
       checkpoints.sort((a, b) => a.seq - b.seq);
       this.bySession.set(sessionId, checkpoints);
     }
+
+    const forkDir = path.join(dir, "forks");
+    const forks = new Map<string, ForkRecord>();
+    for (const file of safeReaddir(forkDir)) {
+      const parsed = safeParse<ForkRecord>(path.join(forkDir, file));
+      if (parsed?.id && parsed.sessionId === sessionId) forks.set(parsed.id, parsed);
+    }
+    if (forks.size) this.forks.set(sessionId, forks);
   }
 
   private fileFor(checkpoint: Checkpoint): string {

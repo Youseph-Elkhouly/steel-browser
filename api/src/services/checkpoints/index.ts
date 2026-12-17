@@ -6,10 +6,12 @@ import { CheckpointPlugin } from "../cdp/plugins/checkpoint.plugin.js";
 import { CheckpointService } from "./checkpoint.service.js";
 import { CheckpointStore } from "./checkpoint.store.js";
 import { parseIgnoreList } from "./side-effects.js";
+import { ForkService, parseInstanceAllowlist } from "./fork.service.js";
 
 export * from "./types.js";
 export { CheckpointError, CheckpointService } from "./checkpoint.service.js";
 export { CheckpointStore } from "./checkpoint.store.js";
+export { ForkService } from "./fork.service.js";
 
 export function checkpointDataDir(): string {
   return env.CHECKPOINT_DATA_DIR || path.join(os.tmpdir(), "steel-checkpoints");
@@ -21,6 +23,7 @@ export function checkpointDataDir(): string {
  */
 export function createCheckpoints(server: FastifyInstance): {
   service: CheckpointService;
+  forks: ForkService;
   plugin: CheckpointPlugin;
 } {
   const store = new CheckpointStore({
@@ -58,5 +61,24 @@ export function createCheckpoints(server: FastifyInstance): {
   });
   service.setAutoCaptureSuspender(() => plugin.suspend());
   server.cdpService.registerPlugin(plugin);
-  return { service, plugin };
+
+  const forks = new ForkService(service, {
+    allowedInstances: parseInstanceAllowlist(env.CHECKPOINT_FORK_INSTANCES),
+    logger: server.log.child({ component: "checkpoint-forks" }),
+    sessionConfig: (sessionId) => {
+      const last = server.sessionService.lastStartOptions;
+      // Only the live session's start options describe this checkpoint's browser.
+      if (!last || server.sessionService.activeSession.id !== sessionId) return {};
+      return {
+        userAgent: last.userAgent,
+        proxyUrl: last.proxyUrl,
+        dimensions: last.dimensions,
+        timezone: last.timezone,
+        blockAds: last.blockAds,
+        deviceConfig: last.deviceConfig,
+        checkpoints: last.checkpoints,
+      };
+    },
+  });
+  return { service, forks, plugin };
 }

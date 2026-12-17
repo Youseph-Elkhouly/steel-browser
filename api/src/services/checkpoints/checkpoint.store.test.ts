@@ -125,3 +125,39 @@ describe("CheckpointStore", () => {
     expect(meta.cookieCount).toBe(0);
   });
 });
+
+describe("CheckpointStore forks", () => {
+  const fork = {
+    id: "fork-1",
+    sessionId: SESSION,
+    checkpointId: "cp-1",
+    mode: "sequential" as const,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    branches: [{ id: "b1", index: 0, status: "pending" as const }],
+  };
+
+  it("saves, lists and round-trips forks through persistence", () => {
+    const dir = tempDir();
+    const store = new CheckpointStore({ dir, maxPerSession: 10 });
+    store.saveFork(fork);
+    store.saveFork({ ...fork, id: "fork-0", createdAt: "2025-12-31T00:00:00.000Z" });
+    expect(store.listForks(SESSION).map((f) => f.id)).toEqual(["fork-0", "fork-1"]);
+    expect(statSync(path.join(dir, SESSION, "forks", "fork-1.json")).mode & 0o777).toBe(0o600);
+
+    const reloaded = new CheckpointStore({ dir, maxPerSession: 10 });
+    expect(reloaded.getFork(SESSION, "fork-1")).toEqual(fork);
+  });
+
+  it("does not treat the forks directory as a checkpoint", () => {
+    const dir = tempDir();
+    const store = new CheckpointStore({ dir, maxPerSession: 10 });
+    store.add(checkpoint(1));
+    store.saveFork(fork);
+    expect(new CheckpointStore({ dir, maxPerSession: 10 }).list(SESSION)).toHaveLength(1);
+  });
+
+  it("rejects unsafe fork ids", () => {
+    const store = new CheckpointStore({ dir: tempDir(), maxPerSession: 10 });
+    expect(() => store.saveFork({ ...fork, id: "../x" })).toThrow(/Invalid forkId/);
+  });
+});

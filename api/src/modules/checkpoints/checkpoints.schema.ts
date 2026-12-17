@@ -33,7 +33,8 @@ const checkpointFields = {
   sideEffectsSincePrev: z.array(SideEffect),
   captureMs: z.number(),
   partial: z.boolean().describe("True if any capture source failed or timed out"),
-  parentId: z.string().optional().describe("Checkpoint this lineage was restored from"),
+  parentId: z.string().optional().describe("Checkpoint this lineage was restored or forked from"),
+  branchId: z.string().optional().describe("Fork branch this checkpoint was captured on"),
 };
 
 const CheckpointMeta = z.object({
@@ -93,8 +94,87 @@ const RestoreReport = z.object({
   durationMs: z.number(),
 });
 
+const OpenTabs = z.object({
+  tabs: z.array(TabState).min(1).max(20),
+});
+
+const OpenTabsResult = z.object({
+  restoredTabs: z.array(z.object({ url: z.string(), active: z.boolean() })),
+  failedTabs: z.array(z.object({ url: z.string(), error: z.string() })),
+  warnings: z.array(z.string()),
+});
+
+const ForkBranch = z.object({
+  id: z.string(),
+  index: z.number().int(),
+  status: z.enum(["pending", "running", "success", "failed"]),
+  note: z.string().optional(),
+  startedAt: z.string().optional(),
+  finishedAt: z.string().optional(),
+  instance: z
+    .object({
+      baseUrl: z.string(),
+      sessionId: z.string().optional(),
+      debugUrl: z.string().optional(),
+      sessionViewerUrl: z.string().optional(),
+      websocketUrl: z.string().optional(),
+      error: z.string().optional(),
+    })
+    .optional()
+    .describe("Instances mode: the branch's session on another steel-browser instance"),
+});
+
+const ForkRecord = z.object({
+  id: z.string(),
+  sessionId: z.string(),
+  checkpointId: z.string(),
+  mode: z.enum(["sequential", "instances"]),
+  createdAt: z.string(),
+  branches: z.array(ForkBranch),
+});
+
+const ForkList = z.object({ forks: z.array(ForkRecord) });
+
+const CreateFork = z.object({
+  checkpointId: z.string(),
+  n: z.number().int().min(1).max(5).describe("Number of branches (1-5)"),
+  mode: z
+    .enum(["sequential", "instances"])
+    .optional()
+    .describe(
+      "sequential (default): branches run one after another in this browser. instances: each branch is a new session on another steel-browser instance",
+    ),
+  instances: z
+    .array(z.string())
+    .max(5)
+    .optional()
+    .describe(
+      "Base URLs of other steel-browser instances (instances mode). Each must be listed in CHECKPOINT_FORK_INSTANCES; defaults to that list",
+    ),
+  force: z.boolean().optional().describe("Fork even from a dirty checkpoint"),
+});
+
+const FinishBranch = z.object({
+  outcome: z.enum(["success", "failed"]),
+  note: z.string().max(500).optional(),
+});
+
+const BranchStart = z.object({
+  fork: ForkRecord,
+  branch: ForkBranch,
+  report: RestoreReport,
+});
+
+const BranchFinish = z.object({
+  fork: ForkRecord,
+  branch: ForkBranch,
+});
+
 export type CreateCheckpointBody = z.infer<typeof CreateCheckpoint>;
 export type RestoreCheckpointBody = z.infer<typeof RestoreCheckpoint>;
+export type CreateForkBody = z.infer<typeof CreateFork>;
+export type FinishBranchBody = z.infer<typeof FinishBranch>;
+export type OpenTabsBody = z.infer<typeof OpenTabs>;
 
 export const checkpointSchemas = {
   TabState,
@@ -106,6 +186,15 @@ export const checkpointSchemas = {
   CheckpointErrorResponse,
   RestoreCheckpoint,
   RestoreReport,
+  OpenTabs,
+  OpenTabsResult,
+  ForkBranch,
+  ForkRecord,
+  ForkList,
+  CreateFork,
+  FinishBranch,
+  BranchStart,
+  BranchFinish,
 };
 
 export default checkpointSchemas;

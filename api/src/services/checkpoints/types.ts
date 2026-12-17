@@ -39,6 +39,8 @@ export interface Checkpoint {
   partial: boolean;
   /** Checkpoint this lineage was restored or forked from. */
   parentId?: string;
+  /** Fork branch this checkpoint was captured on, if any. */
+  branchId?: string;
 }
 
 /** A checkpoint without its (potentially large, sensitive) state blob. */
@@ -63,3 +65,34 @@ export interface RestoreReport {
 }
 
 export type RestoreStrategy = "in-place" | "relaunch";
+
+export type BranchStatus = "pending" | "running" | "success" | "failed";
+
+export interface ForkBranch {
+  id: string;
+  index: number;
+  status: BranchStatus;
+  note?: string;
+  startedAt?: string;
+  finishedAt?: string;
+  /** Instances mode: the session started on another steel-browser instance. */
+  instance?: {
+    baseUrl: string;
+    sessionId?: string;
+    debugUrl?: string;
+    sessionViewerUrl?: string;
+    websocketUrl?: string;
+    error?: string;
+  };
+}
+
+export type ForkMode = "sequential" | "instances";
+
+export interface ForkRecord {
+  id: string;
+  sessionId: string;
+  checkpointId: string;
+  mode: ForkMode;
+  createdAt: string;
+  branches: ForkBranch[];
+}
