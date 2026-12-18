@@ -9,7 +9,7 @@ import {
 } from "fingerprint-generator";
 import { FingerprintInjector } from "fingerprint-injector";
 import fs from "fs";
-import { IncomingMessage } from "http";
+import { IncomingMessage, ServerResponse } from "http";
 import httpProxy from "http-proxy";
 import os from "os";
 import path from "path";
@@ -51,6 +51,7 @@ import {
 import { getExtensionPaths } from "../../utils/extensions.js";
 import { RetryManager, RetryOptions } from "../../utils/retry.js";
 import { isTargetClosedError } from "../../utils/target-closed.js";
+import { defaultUserDataDir } from "../../utils/instance.js";
 import { publicHost } from "../../utils/url.js";
 import { ChromeContextService } from "../context/chrome-context.service.js";
 import { SessionData } from "../context/types.js";
@@ -83,6 +84,7 @@ import {
   BrowserLogger,
 } from "./instrumentation/browser-logger.js";
 import { executeBestEffort, executeCritical, executeOptional } from "./utils/error-handlers.js";
+import { debuggingOrigin, devtoolsPageTarget, remoteDebuggingArgs } from "./utils/debug-port.js";
 import { ProfileInUseError, releaseStaleProfileLock } from "./utils/profile-lock.js";
 import "./utils/serialize-session-creation.js";
 import { collectSessionData, mergePageStorage, type PagesStorage } from "./utils/session-data.js";
@@ -190,7 +192,7 @@ export class CDPService extends EventEmitter {
       },
       blockAds: true,
       extensions: [],
-      userDataDir: env.CHROME_USER_DATA_DIR || path.join(os.tmpdir(), "steel-chrome"),
+      userDataDir: defaultUserDataDir(),
       timezone: coldStartTimezone,
       userPreferences: {
         plugins: {
@@ -334,8 +336,12 @@ export class CDPService extends EventEmitter {
   }
 
   private getDebuggerBase(): { baseUrl: string; protocol: string; wsProtocol: string } {
+    // Without an explicit redirect port, DevTools goes through this API (see proxyDevtoolsHttp),
+    // which works whatever port Chrome bound and keeps that port off the network.
     const baseUrl =
-      env.CDP_DOMAIN ?? env.DOMAIN ?? `${publicHost(env.HOST)}:${env.CDP_REDIRECT_PORT}`;
+      env.CDP_DOMAIN ??
+      env.DOMAIN ??
+      `${publicHost(env.HOST)}:${env.CDP_REDIRECT_PORT ?? env.PORT}`;
     const protocol = env.USE_SSL ? "https" : "http";
     const wsProtocol = env.USE_SSL ? "wss" : "ws";
     return { baseUrl, protocol, wsProtocol };
@@ -1211,13 +1217,12 @@ export class CDPService extends EventEmitter {
           "--hide-crash-restore-bubble",
           "--disable-blink-features=AutomationControlled",
           // can we just remove this outright?
-          `--unsafely-treat-insecure-origin-as-secure=http://localhost:3000,http://${env.HOST}:${env.PORT}`,
+          `--unsafely-treat-insecure-origin-as-secure=http://localhost:${env.PORT},http://${env.HOST}:${env.PORT}`,
         ];
 
         const dynamicArgs = [
           this.browserEmulatesDevice() || this.launchConfig.dimensions ? "" : "--start-maximized",
-          `--remote-debugging-address=${env.HOST}`,
-          "--remote-debugging-port=9222",
+          ...remoteDebuggingArgs(env, [...(options.args || []), ...(env.CHROME_ARGS || [])]),
           this.browserEmulatesDevice()
             ? ""
             : `--window-size=${this.launchConfig.dimensions?.width ?? 1920},${
@@ -1465,6 +1470,29 @@ export class CDPService extends EventEmitter {
     }
   }
 
+  /** `http://host:port` of Chrome's debugging server as actually bound, or null before launch. */
+  public getDebuggingOrigin(): string | null {
+    return debuggingOrigin(this.wsEndpoint);
+  }
+
+  /**
+   * Serves the DevTools frontend (`GET /devtools/*`) from Chrome's debugging server, so the
+   * debugger URL works through the API whatever port Chrome bound.
+   */
+  public proxyDevtoolsHttp(req: IncomingMessage, res: ServerResponse): void {
+    const origin = this.getDebuggingOrigin();
+    if (!origin) {
+      res.writeHead(503, { "content-type": "application/json" });
+      res.end(JSON.stringify({ message: "Browser is not running" }));
+      return;
+    }
+    this.wsProxyServer.web(req, res, { target: origin, changeOrigin: true }, (error) => {
+      this.logger.warn(`[CDPService] DevTools proxy error: ${error}`);
+      if (!res.headersSent) res.writeHead(502);
+      res.end();
+    });
+  }
+
   @traceable
   public async proxyWebSocket(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     if (this.proxyWebSocketHandler) {
@@ -1475,6 +1503,25 @@ export class CDPService extends EventEmitter {
 
     if (!this.wsEndpoint) {
       throw new Error(`WebSocket endpoint not available. Ensure the browser is launched first.`);
+    }
+
+    // DevTools page connections (from the frontend served by proxyDevtoolsHttp) go to that page.
+    const pageTarget = devtoolsPageTarget(req.url, this.getDebuggingOrigin());
+    if (pageTarget) {
+      // Chrome rejects websocket clients whose Origin isn't in --remote-allow-origins, and the
+      // frontend is served from the API's origin. This grants nothing beyond the root endpoint.
+      delete req.headers.origin;
+      this.wsProxyServer.ws(
+        req,
+        socket,
+        head,
+        { target: pageTarget, ignorePath: true, changeOrigin: true },
+        (error) => {
+          if (error) this.logger.error(`DevTools page proxy error: ${error}`);
+          socket.destroy();
+        },
+      );
+      return;
     }
 
     const cleanupListeners = () => {

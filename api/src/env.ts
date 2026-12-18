@@ -15,7 +15,8 @@ const envSchema = z.object({
     .optional()
     .transform((val) => val === "true" || val === "1")
     .prefault("false"),
-  CDP_REDIRECT_PORT: z.string().optional().default("9222"),
+  // Public port for the DevTools frontend links. Unset: the API's own PORT, which proxies /devtools.
+  CDP_REDIRECT_PORT: z.string().optional(),
   CDP_DOMAIN: z.string().optional(),
   PROXY_URL: z.string().optional(),
   DEFAULT_HEADERS: z
@@ -70,6 +71,23 @@ const envSchema = z.object({
     .prefault("false"),
   PROXY_INTERNAL_BYPASS: z.string().optional(),
   CHROME_USER_DATA_DIR: z.string().optional(),
+  // Chrome's raw remote-debugging port. "0" lets Chrome pick a free port (needed to run several
+  // API processes on one machine). Clients connect through the API's websocket proxy, not here.
+  CHROME_DEBUG_PORT: z
+    .string()
+    .optional()
+    .default("9222")
+    .refine((val) => /^\d+$/.test(val) && Number(val) <= 65535, {
+      message: "CHROME_DEBUG_PORT must be an integer between 0 and 65535",
+    }),
+  // Interface Chrome's raw debugging port listens on. Before this setting existed it was HOST
+  // (0.0.0.0 by default), which exposed the unauthenticated port on every interface.
+  CHROME_DEBUG_ADDRESS: z.string().optional().default("127.0.0.1"),
+  // Suffix for this process's default data dirs (Chrome profile, files, logs). Defaults to PORT.
+  STEEL_INSTANCE_ID: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]+$/, "STEEL_INSTANCE_ID may only contain letters, digits, _ and -")
+    .optional(),
   LOG_STORAGE_ENABLED: z
     .string()
     .optional()

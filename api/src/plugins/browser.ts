@@ -10,6 +10,7 @@ import {
 import path from "path";
 import os from "os";
 import { env } from "../env.js";
+import { instanceScopedPath } from "../utils/instance.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -34,7 +35,7 @@ const browserInstancePlugin: FastifyPluginAsync<{ defaultProxyUrl?: string }> = 
     const storagePath =
       loggingConfig.storagePath ||
       env.LOG_STORAGE_PATH ||
-      path.join(os.tmpdir(), "steel-browser-logs", "logs.duckdb");
+      path.join(instanceScopedPath(path.join(os.tmpdir(), "steel-browser-logs")), "logs.duckdb");
 
     storage = new DuckDBStorage({
       dbPath: storagePath,

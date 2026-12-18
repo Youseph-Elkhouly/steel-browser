@@ -104,9 +104,10 @@ lsof -i :9223  # CDP port
 # Kill processes using the ports
 kill -9 $(lsof -t -i:3000)
 
-# Use different ports
+# Use different ports. CHROME_DEBUG_PORT=0 lets Chrome pick a free debugging port
+# (needed when something else, such as your own Chrome, already holds 9222).
 export PORT=3001
-export CDP_REDIRECT_PORT=9224
+export CHROME_DEBUG_PORT=0
 ```
 
 ### 3. Memory Issues

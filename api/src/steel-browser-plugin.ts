@@ -14,6 +14,7 @@ import seleniumPlugin from "./plugins/selenium.js";
 import {
   actionsRoutes,
   cdpRoutes,
+  devtoolsProxyRoutes,
   filesRoutes,
   logsRoutes,
   recordingRoutes,
@@ -111,6 +112,7 @@ const steelBrowserPlugin: FastifyPluginAsync<SteelBrowserConfig> = async (fastif
   await fastify.register(sessionsRoutes, { prefix: "/v1" });
   await fastify.register(recordingRoutes, { prefix: "/v1" });
   await fastify.register(cdpRoutes, { prefix: "/v1" });
+  await fastify.register(devtoolsProxyRoutes);
   await fastify.register(seleniumRoutes);
   await fastify.register(filesRoutes, { prefix: "/v1" });
   if (commands) {
