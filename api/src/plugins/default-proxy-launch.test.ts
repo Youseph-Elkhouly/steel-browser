@@ -117,3 +117,20 @@ it("leaves the boot launch unchanged when no default proxy is configured", async
 
   await fastify.close();
 });
+
+it("binds Chrome's raw debugging port to CHROME_DEBUG_PORT on CHROME_DEBUG_ADDRESS", async () => {
+  const fastify = Fastify();
+
+  await boot(fastify);
+
+  const { env } = await import("../env.js");
+  expect(launchedArgs()).toContain(`--remote-debugging-port=${env.CHROME_DEBUG_PORT}`);
+  expect(launchedArgs()).toContain(`--remote-debugging-address=${env.CHROME_DEBUG_ADDRESS}`);
+  expect(launchedArgs().filter((arg) => arg.startsWith("--remote-debugging-port="))).toHaveLength(
+    1,
+  );
+  // The debugging address no longer follows HOST (0.0.0.0 by default).
+  expect(launchedArgs()).not.toContain(`--remote-debugging-address=${env.HOST}`);
+
+  await fastify.close();
+});

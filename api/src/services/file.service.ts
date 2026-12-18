@@ -7,6 +7,7 @@ import { tmpdir } from "os";
 import path, { resolve } from "path";
 import { addAbortSignal, Readable, Transform } from "node:stream";
 import { env } from "../env.js";
+import { instanceScopedPath } from "../utils/instance.js";
 import { SessionFilesCleanupError } from "./cdp/errors/launch-errors.js";
 
 export function getArchiveErrorCode(error: unknown): string | undefined {
@@ -69,7 +70,7 @@ export class FileService {
   public constructor(options: FileServiceOptions = {}) {
     this.baseFilesPath =
       options.baseFilesPath ??
-      (env.NODE_ENV === "development" ? path.join(tmpdir(), "files") : "/files");
+      instanceScopedPath(env.NODE_ENV === "development" ? path.join(tmpdir(), "files") : "/files");
 
     fs.mkdirSync(this.baseFilesPath, { recursive: true });
   }

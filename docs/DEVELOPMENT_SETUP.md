@@ -217,7 +217,6 @@ The API reads `api/.env` when you run it locally. Copy [`api/.env.example`](../a
 NODE_ENV=development
 HOST=0.0.0.0
 PORT=3000
-CDP_REDIRECT_PORT=9223
 
 # Chrome Configuration
 CHROME_HEADLESS=false  # Set to true for headless mode
@@ -255,6 +254,30 @@ which chromium-browser
 # Common paths:
 # C:\Program Files\Google\Chrome\Application\chrome.exe
 # C:\Program Files (x86)\Google\Chrome\Application\chrome.exe
+```
+
+#### Remote debugging port
+
+Chrome's raw debugging port is internal: clients connect through the API's websocket
+(`ws://HOST:PORT/`) and DevTools links go through `http://HOST:PORT/devtools/...`.
+
+| Variable               | Default     | Notes                                                                                                                                                                                      |
+| ---------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `CHROME_DEBUG_PORT`    | `9222`      | `0` lets Chrome pick a free port.                                                                                                                                                          |
+| `CHROME_DEBUG_ADDRESS` | `127.0.0.1` | Before this setting existed the address was `HOST` (`0.0.0.0` by default), which exposed the unauthenticated debugging port on every interface. Set it to `0.0.0.0` to get that back. |
+| `CDP_REDIRECT_PORT`    | API `PORT`  | Port in DevTools links. The Docker image sets `9223`, where nginx forwards to Chrome.                                                                                                     |
+
+#### Running several API processes on one machine
+
+Each process needs its own Chrome debugging port and profile. With `CHROME_DEBUG_PORT=0`
+and distinct `PORT`s, the default Chrome profile, download dir and log database are
+suffixed with the port (or `STEEL_INSTANCE_ID`), e.g. `$TMPDIR/steel-chrome-3101`. A process
+on port 3000 without `STEEL_INSTANCE_ID` keeps using the old unsuffixed directories if they
+exist.
+
+```bash
+PORT=3101 CHROME_DEBUG_PORT=0 npm run dev -w api
+PORT=3102 CHROME_DEBUG_PORT=0 npm run dev -w api
 ```
 
 #### Custom Chrome Arguments
